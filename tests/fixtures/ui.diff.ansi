@@ -1,0 +1,2 @@
+\e[?2026h\e[3;9H\e[22;37m0.999\e[4;2H\e[4;38;5;214mSaturn     \e[?2026l
+cells=15 moves=2 sgr=2 bytes=65

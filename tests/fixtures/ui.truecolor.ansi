@@ -1,0 +1,1 @@
+\e[?2026h\e[0m\e[2J\e[H\e[48;2;30;30;60m \e[1;38;2;230;210;90msolaris\e[22m                \e[3;2H\e[37;49mEarth  1.000 AU\e[4;2H\e[4;38;5;214m목\e[4;4H성\e[4;6H Jupiter\e[6;2H\e[24;2;90mq quit\e[?2026l

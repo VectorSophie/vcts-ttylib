@@ -2,7 +2,7 @@ use std::io::{self, Write};
 
 use super::sgr::{num_len, push_num, transition, Pen};
 use crate::buffer::FrameBuffer;
-use crate::cell::Cell;
+use crate::cell::{Attrs, Cell, Glyph};
 use crate::color::ColorMode;
 
 /// What one call to [`Renderer::render`] / [`Renderer::present`] produced.
@@ -173,7 +173,7 @@ impl Renderer {
                     began = true;
                 }
                 self.move_to(out, row, x as u16, y as u16, &mut st);
-                let pen = Pen { fg: self.mode.downgrade(c.fg), bg: self.mode.downgrade(c.bg), attrs: c.attrs };
+                let pen = self.pen_for(c);
                 if transition(out, self.pen, pen) {
                     st.sgr_changes += 1;
                 }
@@ -224,6 +224,19 @@ impl Renderer {
         res.map(|_| st)
     }
 
+    /// SGR state needed to draw `c`. A space without underline, reverse or
+    /// strikethrough shows no foreground, so it keeps the current pen's
+    /// foreground instead of forcing a colour change.
+    #[inline]
+    fn pen_for(&self, c: &Cell) -> Pen {
+        let invisible_fg = c.glyph == Glyph::SPACE && !c.attrs.contains(Attrs::UNDERLINE) && !c.attrs.contains(Attrs::REVERSE) && !c.attrs.contains(Attrs::STRIKETHROUGH);
+        let fg = match (invisible_fg, self.pen) {
+            (true, Some(p)) => p.fg,
+            _ => self.mode.downgrade(c.fg),
+        };
+        Pen { fg, bg: self.mode.downgrade(c.bg), attrs: c.attrs }
+    }
+
     fn move_to(&mut self, out: &mut Vec<u8>, row: &[Cell], x: u16, y: u16, st: &mut FrameStats) {
         if let Some((cx, cy)) = self.cursor {
             if cy == y && cx == x {
@@ -237,12 +250,7 @@ impl Renderer {
                 if gap <= 3 && gap < cuf_len {
                     if let Some(pen) = self.pen {
                         let cells = &row[cx as usize..x as usize];
-                        let reprintable = cells.iter().all(|c| {
-                            c.glyph.is_ascii_byte()
-                                && c.attrs == pen.attrs
-                                && self.mode.downgrade(c.fg) == pen.fg
-                                && self.mode.downgrade(c.bg) == pen.bg
-                        });
+                        let reprintable = cells.iter().all(|c| c.glyph.is_ascii_byte() && self.pen_for(c) == pen);
                         if reprintable {
                             for c in cells {
                                 out.extend_from_slice(c.glyph.as_str().as_bytes());

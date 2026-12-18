@@ -1,0 +1,6 @@
+ solaris                
+                        
+ Earth  1.000 AU        
+ 목성 Jupiter           
+                        
+ q quit                 
