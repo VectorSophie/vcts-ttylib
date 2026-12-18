@@ -178,11 +178,11 @@ encoding a frame into one buffer.
 
 | application | status |
 |---|---|
-| checkmate-tty | not yet migrated |
-| solaris-tty | not yet migrated |
-| customsay / yisangsay-independent | not yet migrated |
-| limbus-terminal-stream | not yet migrated |
-| termatama | not yet migrated |
+| checkmate-tty | migrated on branch `dev/vcts-ttylib`, not yet merged |
+| solaris-tty | migrated on branch `dev/vcts-ttylib`, not yet merged |
+| customsay | migrated on branch `dev/vcts-ttylib`, not yet merged (yisangsay-independent unchanged) |
+| limbus-terminal-stream | migrated on branch `dev/vcts-ttylib`, not yet merged; Windows run pending |
+| termatama | migrated on branch `dev/vcts-ttylib`, not yet merged |
 | gachaos | not applicable (desktop app without terminal rendering) |
 
 ## License
