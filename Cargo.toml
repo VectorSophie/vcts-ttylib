@@ -1,0 +1,40 @@
+[package]
+name = "vcts-ttylib"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.70"
+license = "MIT"
+description = "Lightweight terminal graphics primitives: cell framebuffers, half-block/braille raster, differential ANSI output, terminal session guard"
+repository = "https://github.com/VectorSophie/vcts-ttylib"
+readme = "README.md"
+keywords = ["terminal", "tui", "ansi", "framebuffer", "braille"]
+categories = ["command-line-interface", "rendering"]
+publish = false
+
+[lib]
+name = "vcts_ttylib"
+
+[features]
+default = []
+# Depth buffers and depth-tested compositing (for 3D renderers).
+depth = []
+# Palette quantization with ordered / Floyd-Steinberg dithering.
+dither = []
+# Exact Unicode display widths via the `unicode-width` crate instead of the
+# built-in approximate table.
+unicode-width = ["dep:unicode-width"]
+# Terminal session guard backed by crossterm. Pick the feature matching the
+# crossterm version your application already uses so only one copy is built.
+crossterm = ["crossterm-0_28"]
+crossterm-0_27 = ["dep:crossterm_027"]
+crossterm-0_28 = ["dep:crossterm_028"]
+crossterm-0_29 = ["dep:crossterm_029"]
+
+[dependencies]
+unicode-width = { version = "0.2", optional = true }
+crossterm_027 = { package = "crossterm", version = "0.27", optional = true }
+crossterm_028 = { package = "crossterm", version = "0.28", optional = true }
+crossterm_029 = { package = "crossterm", version = "0.29", optional = true }
+
+[package.metadata.docs.rs]
+all-features = true
