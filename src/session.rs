@@ -201,7 +201,7 @@ pub fn install_panic_hook<F: Fn() + Send + Sync + 'static>(restore: F) {
 
 #[cfg(any(feature = "crossterm-0_27", feature = "crossterm-0_28", feature = "crossterm-0_29"))]
 pub mod crossterm_backend {
-    //! Crossterm implementation of [`Backend`](super::Backend), writing to
+    //! Crossterm implementation of [`Backend`], writing to
     //! stdout.
 
     #[cfg(feature = "crossterm-0_29")]

@@ -44,3 +44,7 @@ pub mod width;
 pub use buffer::{FrameBuffer, Rect};
 pub use cell::{Attrs, Cell, Glyph, GLYPH_CAPACITY};
 pub use color::{ansi256_to_rgb, rgb_to_ansi16, rgb_to_ansi256, Color, ColorMode, ANSI16_RGB};
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
