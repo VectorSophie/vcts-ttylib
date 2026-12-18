@@ -3,56 +3,52 @@
 use crate::color::Color;
 use crate::width::char_width;
 
-/// Maximum UTF-8 bytes of a grapheme cluster stored inline in a [`Glyph`].
-pub const GLYPH_CAPACITY: usize = 11;
+/// Maximum UTF-8 bytes of combining characters stored after a [`Glyph`]'s
+/// base character.
+pub const GLYPH_CAPACITY: usize = 7;
 
-/// The content of one cell: a single character or a short grapheme cluster
-/// (base character plus combining marks / variation selectors), stored
-/// inline without heap allocation.
+/// The content of one cell: a base character plus up to
+/// [`GLYPH_CAPACITY`] bytes of zero-width characters (combining marks,
+/// variation selectors), stored inline without heap allocation.
 ///
 /// A glyph can also be a *continuation*: the right half of a wide glyph in
 /// the cell to its left. Continuations are never printed.
 ///
-/// Clusters longer than [`GLYPH_CAPACITY`] bytes are replaced by U+FFFD.
+/// A cluster whose extra characters do not fit is replaced by U+FFFD.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Glyph {
-    len: u8,
-    bytes: [u8; GLYPH_CAPACITY],
+    // '\0' marks a continuation (NUL is never stored as content).
+    ch: char,
+    extra_len: u8,
+    extra: [u8; GLYPH_CAPACITY],
 }
 
 impl Glyph {
     /// A space.
-    pub const SPACE: Glyph = Glyph::from_ascii(b' ');
+    pub const SPACE: Glyph = Glyph::from_char(' ');
     /// Right half of a wide glyph.
-    pub const CONTINUATION: Glyph = Glyph { len: 0, bytes: [0; GLYPH_CAPACITY] };
+    pub const CONTINUATION: Glyph = Glyph { ch: '\0', extra_len: 0, extra: [0; GLYPH_CAPACITY] };
 
-    const fn from_ascii(b: u8) -> Glyph {
-        let mut bytes = [0; GLYPH_CAPACITY];
-        bytes[0] = b;
-        Glyph { len: 1, bytes }
-    }
-
-    /// Glyph for one character.
+    /// Glyph for one character. NUL is stored as a space.
     #[inline]
-    pub fn from_char(c: char) -> Glyph {
-        let mut bytes = [0; GLYPH_CAPACITY];
-        let n = c.encode_utf8(&mut bytes).len();
-        Glyph { len: n as u8, bytes }
+    pub const fn from_char(c: char) -> Glyph {
+        let ch = if c == '\0' { ' ' } else { c };
+        Glyph { ch, extra_len: 0, extra: [0; GLYPH_CAPACITY] }
     }
 
-    /// Glyph for a grapheme cluster. The caller decides what a cluster is;
-    /// typically a base character followed by zero-width characters.
-    /// An empty string yields a space.
+    /// Glyph for a grapheme cluster: the first character is the base, the
+    /// rest are stored as extra (normally zero-width) characters. The caller
+    /// decides what a cluster is. An empty string yields a space.
     pub fn from_cluster(s: &str) -> Glyph {
-        if s.is_empty() {
-            return Glyph::SPACE;
+        let mut it = s.chars();
+        let Some(first) = it.next() else { return Glyph::SPACE };
+        let mut g = Glyph::from_char(first);
+        for c in it {
+            if !g.push_combining(c) {
+                return Glyph::from_char('\u{FFFD}');
+            }
         }
-        if s.len() > GLYPH_CAPACITY {
-            return Glyph::from_char('\u{FFFD}');
-        }
-        let mut bytes = [0; GLYPH_CAPACITY];
-        bytes[..s.len()].copy_from_slice(s.as_bytes());
-        Glyph { len: s.len() as u8, bytes }
+        g
     }
 
     /// Append a zero-width character (combining mark, variation selector) to
@@ -60,54 +56,65 @@ impl Glyph {
     /// not fit or the glyph is a continuation.
     pub fn push_combining(&mut self, c: char) -> bool {
         let n = c.len_utf8();
-        if self.len == 0 || self.len as usize + n > GLYPH_CAPACITY {
+        if self.is_continuation() || self.extra_len as usize + n > GLYPH_CAPACITY {
             return false;
         }
-        c.encode_utf8(&mut self.bytes[self.len as usize..]);
-        self.len += n as u8;
+        c.encode_utf8(&mut self.extra[self.extra_len as usize..]);
+        self.extra_len += n as u8;
         true
     }
 
-    /// The glyph text. Empty for a continuation.
+    /// The base character (space for a continuation).
     #[inline]
-    pub fn as_str(&self) -> &str {
-        // Only ever filled from valid UTF-8.
-        core::str::from_utf8(&self.bytes[..self.len as usize]).unwrap_or("\u{FFFD}")
+    pub fn base(&self) -> char {
+        if self.is_continuation() {
+            ' '
+        } else {
+            self.ch
+        }
     }
 
-    /// First character (space for a continuation).
-    pub fn first_char(&self) -> char {
-        self.as_str().chars().next().unwrap_or(' ')
+    /// True if extra characters follow the base character.
+    #[inline]
+    pub fn has_extra(&self) -> bool {
+        self.extra_len != 0
     }
 
     /// True for the right half of a wide glyph.
     #[inline]
     pub fn is_continuation(&self) -> bool {
-        self.len == 0
+        self.ch == '\0'
     }
 
-    /// True if this is a single ASCII byte.
+    /// True if this is a single ASCII character.
     #[inline]
-    pub(crate) fn is_ascii_byte(&self) -> bool {
-        self.len == 1 && self.bytes[0] < 0x80
+    pub fn is_ascii(&self) -> bool {
+        self.extra_len == 0 && (self.ch as u32) < 0x80 && self.ch != '\0'
     }
 
-    /// Display width: 0 for continuations, otherwise the width of the first
-    /// character (zero-width leading characters count as 1); a trailing
-    /// emoji presentation selector (U+FE0F) makes it 2.
+    /// Append the glyph's UTF-8 bytes to `out` (nothing for a continuation).
+    #[inline]
+    pub fn push_utf8(&self, out: &mut Vec<u8>) {
+        if self.is_continuation() {
+            return;
+        }
+        let mut b = [0u8; 4];
+        out.extend_from_slice(self.ch.encode_utf8(&mut b).as_bytes());
+        out.extend_from_slice(&self.extra[..self.extra_len as usize]);
+    }
+
+    /// Display width: 0 for continuations, otherwise the width of the base
+    /// character (at least 1); a trailing emoji presentation selector
+    /// (U+FE0F) makes it 2.
     pub fn width(&self) -> usize {
-        if self.len == 0 {
+        if self.is_continuation() {
             return 0;
         }
-        if self.is_ascii_byte() {
-            return 1;
-        }
-        let s = self.as_str();
-        let w = char_width(s.chars().next().unwrap_or(' ')).max(1);
-        if w == 1 && s.ends_with('\u{FE0F}') {
+        let w = char_width(self.ch).clamp(1, 2);
+        if w == 1 && self.extra[..self.extra_len as usize].ends_with("\u{FE0F}".as_bytes()) {
             2
         } else {
-            w.min(2)
+            w
         }
     }
 }
@@ -118,12 +125,24 @@ impl Default for Glyph {
     }
 }
 
+impl core::fmt::Display for Glyph {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        if self.is_continuation() {
+            return Ok(());
+        }
+        let mut b = [0u8; 4];
+        f.write_str(self.ch.encode_utf8(&mut b))?;
+        // Extra bytes were written from chars, so they are valid UTF-8.
+        f.write_str(core::str::from_utf8(&self.extra[..self.extra_len as usize]).unwrap_or(""))
+    }
+}
+
 impl core::fmt::Debug for Glyph {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         if self.is_continuation() {
             f.write_str("Glyph(<cont>)")
         } else {
-            write!(f, "Glyph({:?})", self.as_str())
+            write!(f, "Glyph({:?})", self.to_string())
         }
     }
 }
@@ -261,7 +280,7 @@ impl Cell {
 
     /// The cell's first character (space for continuations).
     pub fn ch(&self) -> char {
-        self.glyph.first_char()
+        self.glyph.base()
     }
 
     /// True for a space with default background and no attributes
@@ -279,15 +298,20 @@ mod tests {
 
     #[test]
     fn glyph_basics() {
-        assert_eq!(Glyph::from_char('x').as_str(), "x");
+        assert_eq!(Glyph::from_char('x').to_string(), "x");
         assert_eq!(Glyph::from_char('中').width(), 2);
         assert_eq!(Glyph::CONTINUATION.width(), 0);
         assert_eq!(Glyph::from_cluster("e\u{301}").width(), 1);
         assert_eq!(Glyph::from_cluster("\u{2764}\u{FE0F}").width(), 2);
-        assert_eq!(Glyph::from_cluster("a very long cluster").as_str(), "\u{FFFD}");
+        assert_eq!(Glyph::from_cluster("e\u{301}\u{302}\u{303}\u{304}").to_string(), "\u{FFFD}");
+        assert_eq!(Glyph::from_cluster("e\u{301}\u{302}\u{303}").to_string(), "e\u{301}\u{302}\u{303}");
+        assert!(Glyph::from_char('a').is_ascii() && !Glyph::CONTINUATION.is_ascii());
+        let mut v = Vec::new();
+        Glyph::from_cluster("e\u{301}").push_utf8(&mut v);
+        assert_eq!(v, "e\u{301}".as_bytes());
         let mut g = Glyph::from_char('e');
         assert!(g.push_combining('\u{301}'));
-        assert_eq!(g.as_str(), "e\u{301}");
+        assert_eq!(g.to_string(), "e\u{301}");
     }
 
     #[test]

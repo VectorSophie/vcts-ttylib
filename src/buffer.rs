@@ -210,30 +210,31 @@ impl FrameBuffer {
     pub fn set(&mut self, x: i32, y: i32, cell: Cell) -> usize {
         let Some(i) = self.index_of(x, y) else { return 0 };
         let mut cell = cell;
-        // Fast path: ASCII printable over a narrow, non-continuation cell.
-        if cell.glyph.is_ascii_byte() && cell.glyph.as_str().as_bytes()[0] >= 0x20 && cell.glyph.as_str().as_bytes()[0] != 0x7f {
-            self.break_wide_at(i, x as u16);
-            self.cells[i] = cell;
-            return 1;
-        }
-        let w = if cell.glyph.is_continuation() { 0 } else { cell.glyph.width_checked() };
-        if w == 0 {
-            cell.glyph = Glyph::SPACE;
-        }
-        let w = w.max(1);
-        if w == 2 && x as u16 + 1 >= self.width {
-            cell.glyph = Glyph::SPACE;
+        let w = if cell.glyph.is_continuation() {
+            0
+        } else {
+            let base = char_width(cell.glyph.base());
+            if base == 0 && !cell.glyph.has_extra() {
+                0
+            } else {
+                cell.glyph.width()
+            }
+        };
+        if w <= 1 || (w == 2 && x as u16 + 1 >= self.width) {
+            if w != 1 {
+                // Control/zero-width alone, a stray continuation, or a wide
+                // glyph that does not fit in the last column.
+                cell.glyph = Glyph::SPACE;
+            }
             self.break_wide_at(i, x as u16);
             self.cells[i] = cell;
             return 1;
         }
         self.break_wide_at(i, x as u16);
         self.cells[i] = cell;
-        if w == 2 {
-            self.break_wide_at(i + 1, x as u16 + 1);
-            self.cells[i + 1] = Cell { glyph: Glyph::CONTINUATION, ..cell };
-        }
-        w
+        self.break_wide_at(i + 1, x as u16 + 1);
+        self.cells[i + 1] = Cell { glyph: Glyph::CONTINUATION, ..cell };
+        2
     }
 
     /// Before overwriting cell `i` (column `x`), turn the other half of any
@@ -349,24 +350,14 @@ impl FrameBuffer {
         let mut s = String::with_capacity((self.width as usize + 1) * self.height as usize);
         for y in 0..self.height {
             for c in self.row(y) {
-                s.push_str(c.glyph.as_str());
+                if !c.glyph.is_continuation() {
+                    use core::fmt::Write;
+                    let _ = write!(s, "{}", c.glyph);
+                }
             }
             s.push('\n');
         }
         s
-    }
-}
-
-impl Glyph {
-    /// Width with control characters reported as 0.
-    #[inline]
-    fn width_checked(&self) -> usize {
-        let c = self.first_char();
-        if char_width(c) == 0 && self.as_str().chars().count() == 1 {
-            0
-        } else {
-            self.width()
-        }
     }
 }
 
@@ -429,7 +420,7 @@ mod tests {
     fn combining_and_controls() {
         let mut fb = FrameBuffer::new(4, 1);
         fb.put_str(0, 0, "e\u{301}\x07b", Color::Default, Color::Default, Attrs::NONE);
-        assert_eq!(fb.get(0, 0).unwrap().glyph.as_str(), "e\u{301}");
+        assert_eq!(fb.get(0, 0).unwrap().glyph.to_string(), "e\u{301}");
         assert_eq!(fb.get(1, 0).unwrap().ch(), 'b');
         fb.set(2, 0, Cell::new('\u{1}'));
         assert_eq!(fb.get(2, 0).unwrap().ch(), ' ');

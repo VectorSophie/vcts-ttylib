@@ -126,7 +126,7 @@ impl BrailleCanvas {
 
     /// True if dot `(sx, sy)` is set.
     pub fn is_set(&self, sx: i32, sy: i32) -> bool {
-        self.locate(sx, sy).map_or(false, |(i, bit)| self.mask[i] & bit != 0)
+        self.locate(sx, sy).is_some_and(|(i, bit)| self.mask[i] & bit != 0)
     }
 
     /// Dot mask of cell `(cx, cy)`.

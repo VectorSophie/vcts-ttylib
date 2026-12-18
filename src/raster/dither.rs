@@ -67,19 +67,18 @@ impl Quantizer {
             Palette::Ansi256 => 40,
             Palette::Ansi16 => 128,
         };
+        // Floyd-Steinberg: two error rows of w + 2 entries (one guard column
+        // each side); row y reads `cur` and diffuses into `cur` / `next`.
+        let stride = w + 2;
         if dither == Dither::FloydSteinberg {
             self.err.clear();
-            self.err.resize(2 * (w + 2), [0; 3]);
+            self.err.resize(2 * stride, [0; 3]);
         }
         let px = canvas.pixels_mut();
         for y in 0..h {
+            let (cur, next) = if y % 2 == 0 { (0, stride) } else { (stride, 0) };
             if dither == Dither::FloydSteinberg {
-                // Row y uses err[cur], row y+1 accumulates into err[next].
-                let (cur, next) = if y % 2 == 0 { (0, w + 2) } else { (w + 2, 0) };
-                for e in &mut self.err[next..next + w + 2] {
-                    *e = [0; 3];
-                }
-                let _ = cur;
+                self.err[next..next + stride].fill([0; 3]);
             }
             for x in 0..w {
                 let Some(Color::Rgb(r, g, b)) = px[y * w + x] else { continue };
@@ -93,7 +92,6 @@ impl Quantizer {
                         b += t;
                     }
                     Dither::FloydSteinberg => {
-                        let cur = if y % 2 == 0 { 0 } else { w + 2 };
                         let e = self.err[cur + x + 1];
                         r += e[0] / 16;
                         g += e[1] / 16;
@@ -103,17 +101,13 @@ impl Quantizer {
                 let (idx, (qr, qg, qb)) = palette.nearest(r, g, b);
                 px[y * w + x] = Some(Color::Indexed(idx));
                 if dither == Dither::FloydSteinberg {
-                    let (cur, next) = if y % 2 == 0 { (0, w + 2) } else { (w + 2, 0) };
                     let er = [r.clamp(0, 255) - qr as i32, g.clamp(0, 255) - qg as i32, b.clamp(0, 255) - qb as i32];
-                    let mut add = |i: usize, k: i32| {
-                        for c in 0..3 {
-                            self.err[i][c] += er[c] * k;
+                    for (i, k) in [(cur + x + 2, 7), (next + x, 3), (next + x + 1, 5), (next + x + 2, 1)] {
+                        let e = &mut self.err[i];
+                        for (ec, d) in e.iter_mut().zip(er) {
+                            *ec += d * k;
                         }
-                    };
-                    add(cur + x + 2, 7);
-                    add(next + x, 3);
-                    add(next + x + 1, 5);
-                    add(next + x + 2, 1);
+                    }
                 }
             }
         }

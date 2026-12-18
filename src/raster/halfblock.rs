@@ -25,20 +25,23 @@ fn halfblock_cell(top: Option<Color>, bot: Option<Color>, background: Color) -> 
 /// `background`; only bottom → `▄` with bg = `background`; both transparent
 /// → the cell is left unchanged.
 pub fn compose_halfblock(canvas: &PixelCanvas, fb: &mut FrameBuffer, x: i32, y: i32, background: Color) {
-    let w = canvas.width() as i32;
-    let rows = (canvas.height() as i32 + 1) / 2;
+    let w = canvas.width() as usize;
+    let h = canvas.height() as usize;
+    let px = canvas.pixels();
+    // Visible column range of the canvas.
+    let c0 = (-x).max(0) as usize;
+    let c1 = ((fb.width() as i32 - x).max(0) as usize).min(w);
+    let rows = (h + 1) / 2;
     for r in 0..rows {
-        let cy = y + r;
+        let cy = y + r as i32;
         if cy < 0 || cy >= fb.height() as i32 {
             continue;
         }
-        for c in 0..w {
-            let cx = x + c;
-            if cx < 0 || cx >= fb.width() as i32 {
-                continue;
-            }
-            if let Some(cell) = halfblock_cell(canvas.get(c, 2 * r), canvas.get(c, 2 * r + 1), background) {
-                fb.set(cx, cy, cell);
+        let top = &px[2 * r * w..2 * r * w + w];
+        let bot = if 2 * r + 1 < h { &px[(2 * r + 1) * w..(2 * r + 2) * w] } else { &[][..] };
+        for (c, &t) in top.iter().enumerate().take(c1).skip(c0) {
+            if let Some(cell) = halfblock_cell(t, bot.get(c).copied().flatten(), background) {
+                fb.set(x + c as i32, cy, cell);
             }
         }
     }

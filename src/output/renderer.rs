@@ -178,14 +178,14 @@ impl Renderer {
                     st.sgr_changes += 1;
                 }
                 self.pen = Some(pen);
-                out.extend_from_slice(c.glyph.as_str().as_bytes());
+                c.glyph.push_utf8(out);
                 st.cells_written += 1;
                 let gw = c.glyph.width().max(1);
                 let nx = x + gw;
                 self.cursor = if nx >= w {
                     // Pending-wrap state at the right margin: position unknown.
                     None
-                } else if self.reposition_after_wide && !c.glyph.is_ascii_byte() && (gw == 2 || c.glyph.as_str().chars().nth(1).is_some()) {
+                } else if self.reposition_after_wide && (gw == 2 || c.glyph.has_extra()) {
                     None
                 } else {
                     Some((nx as u16, y as u16))
@@ -250,10 +250,10 @@ impl Renderer {
                 if gap <= 3 && gap < cuf_len {
                     if let Some(pen) = self.pen {
                         let cells = &row[cx as usize..x as usize];
-                        let reprintable = cells.iter().all(|c| c.glyph.is_ascii_byte() && self.pen_for(c) == pen);
+                        let reprintable = cells.iter().all(|c| c.glyph.is_ascii() && self.pen_for(c) == pen);
                         if reprintable {
                             for c in cells {
-                                out.extend_from_slice(c.glyph.as_str().as_bytes());
+                                c.glyph.push_utf8(out);
                             }
                             return;
                         }

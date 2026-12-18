@@ -36,11 +36,20 @@ fn imp(c: char) -> usize {
 
 #[cfg(not(feature = "unicode-width"))]
 fn imp(c: char) -> usize {
+    builtin(c)
+}
+
+/// The built-in approximate table (always compiled so it can be compared
+/// against `unicode-width` in tests).
+#[cfg_attr(feature = "unicode-width", allow(dead_code))]
+fn builtin(c: char) -> usize {
     let cp = c as u32;
     if cp < 0x20 || (0x7f..0xa0).contains(&cp) {
         return 0;
     }
-    if cp < 0x300 {
+    if cp < 0x300 || (0x2500..=0x25FC).contains(&cp) || (0x2800..=0x28FF).contains(&cp) {
+        // Latin-1/Latin Extended, box drawing, block elements, most
+        // geometric shapes and braille: the raster module's hot path.
         return 1;
     }
     if in_table(cp, ZERO) {
@@ -52,7 +61,6 @@ fn imp(c: char) -> usize {
     }
 }
 
-#[cfg(not(feature = "unicode-width"))]
 fn in_table(cp: u32, table: &[(u32, u32)]) -> bool {
     table
         .binary_search_by(|&(lo, hi)| {
@@ -67,7 +75,6 @@ fn in_table(cp: u32, table: &[(u32, u32)]) -> bool {
         .is_ok()
 }
 
-#[cfg(not(feature = "unicode-width"))]
 const ZERO: &[(u32, u32)] = &[
     (0x0300, 0x036F),
     (0x0483, 0x0489),
@@ -103,7 +110,6 @@ const ZERO: &[(u32, u32)] = &[
     (0xE0100, 0xE01EF),
 ];
 
-#[cfg(not(feature = "unicode-width"))]
 const WIDE: &[(u32, u32)] = &[
     (0x1100, 0x115F),
     (0x231A, 0x231B),
@@ -234,7 +240,45 @@ mod tests {
         }
     }
 
-    #[cfg(not(feature = "unicode-width"))]
+    #[cfg(feature = "unicode-width")]
+    #[test]
+    fn builtin_agrees_with_unicode_width_on_main_scripts() {
+        let ranges: &[(u32, u32)] = &[
+            (0x20, 0x7E),     // ASCII
+            (0xA0, 0x2FF),    // Latin-1, Latin Extended
+            (0x370, 0x3FF),   // Greek
+            (0x400, 0x4FF),   // Cyrillic
+            (0x2500, 0x25FC), // box drawing, blocks, shapes
+            (0x2800, 0x28FF), // braille
+            (0x3041, 0x3096), // hiragana
+            (0x30A1, 0x30FA), // katakana
+            (0x4E00, 0x9FFF), // CJK
+            (0xAC00, 0xD7A3), // Hangul syllables
+            (0xFF01, 0xFF60), // fullwidth forms
+        ];
+        for &(a, b) in ranges {
+            for cp in a..=b {
+                // U+00AD SOFT HYPHEN: unicode-width says 0, most terminals
+                // (glibc wcwidth) draw it in one column; the table says 1.
+                if let Some(c) = char::from_u32(cp).filter(|_| cp != 0xAD) {
+                    assert_eq!(builtin(c), imp(c), "U+{cp:04X}");
+                }
+            }
+        }
+        // Report overall disagreement (informational).
+        let mut diff = 0;
+        let mut total = 0;
+        for cp in 0x20..0x40000u32 {
+            if let Some(c) = char::from_u32(cp) {
+                total += 1;
+                if builtin(c) != imp(c) {
+                    diff += 1;
+                }
+            }
+        }
+        println!("builtin vs unicode-width: {diff} of {total} code points differ");
+    }
+
     #[test]
     fn tables_sorted() {
         for t in [ZERO, WIDE] {

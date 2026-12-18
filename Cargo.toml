@@ -38,3 +38,7 @@ crossterm_029 = { package = "crossterm", version = "0.29", optional = true }
 
 [package.metadata.docs.rs]
 all-features = true
+
+[[example]]
+name = "demo"
+required-features = ["crossterm-0_28"]

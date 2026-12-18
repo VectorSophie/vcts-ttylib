@@ -121,17 +121,21 @@ pub fn scale_into(src: &ImageView<'_>, canvas: &mut PixelCanvas, filter: Filter)
         return;
     }
     let (sw, sh) = (src.width as u64, src.height as u64);
+    // Exact floor(x * sw / dw) via a rounded-up 32.32 fixed-point step: the
+    // overshoot stays below 1/dw for x, dw < 2^16, so the floor never
+    // crosses to the next integer, and no division happens per pixel.
+    let step_x = ((sw << 32) + dw as u64 - 1) / dw as u64;
     let px = canvas.pixels_mut();
     for y in 0..dh {
         let y0 = (y as u64 * sh / dh as u64) as u32;
         let y1 = (((y as u64 + 1) * sh / dh as u64) as u32).max(y0 + 1);
-        for x in 0..dw {
-            let x0 = (x as u64 * sw / dw as u64) as u32;
-            let out = &mut px[y as usize * dw as usize + x as usize];
+        let row = &mut px[y as usize * dw as usize..(y as usize + 1) * dw as usize];
+        for (x, out) in row.iter_mut().enumerate() {
+            let x0 = ((x as u64 * step_x) >> 32) as u32;
             let (r, g, b, a) = match filter {
                 Filter::Nearest => src.rgba(x0, y0),
                 Filter::Box => {
-                    let x1 = (((x as u64 + 1) * sw / dw as u64) as u32).max(x0 + 1);
+                    let x1 = ((((x as u64 + 1) * step_x) >> 32) as u32).max(x0 + 1).min(src.width);
                     let (mut sr, mut sg, mut sb, mut sa, mut n) = (0u64, 0u64, 0u64, 0u64, 0u64);
                     for yy in y0..y1 {
                         for xx in x0..x1 {
@@ -145,10 +149,9 @@ pub fn scale_into(src: &ImageView<'_>, canvas: &mut PixelCanvas, filter: Filter)
                             n += 1;
                         }
                     }
-                    if sa == 0 {
-                        (0, 0, 0, 0)
-                    } else {
-                        ((sr / sa) as u8, (sg / sa) as u8, (sb / sa) as u8, (sa / n) as u8)
+                    match (sr.checked_div(sa), sg.checked_div(sa), sb.checked_div(sa)) {
+                        (Some(r), Some(g), Some(b)) => (r as u8, g as u8, b as u8, (sa / n) as u8),
+                        _ => (0, 0, 0, 0),
                     }
                 }
             };
@@ -203,6 +206,16 @@ mod tests {
         let mut one = PixelCanvas::new(1, 1);
         scale_into(&img, &mut one, Filter::Box);
         assert_eq!(one.get(0, 0), Some(Color::Rgb(127, 0, 127)));
+    }
+
+    #[test]
+    fn fixed_point_mapping_is_exact() {
+        for (sw, dw) in [(1920u64, 80u64), (1920, 240), (7, 3), (3, 7), (65535, 65535), (100, 1), (1, 100), (1366, 239)] {
+            let step = ((sw << 32) + dw - 1) / dw;
+            for x in 0..dw {
+                assert_eq!((x * step) >> 32, x * sw / dw, "sw={sw} dw={dw} x={x}");
+            }
+        }
     }
 
     #[test]

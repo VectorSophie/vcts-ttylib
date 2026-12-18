@@ -212,6 +212,7 @@ pub mod crossterm_backend {
     use crossterm_027 as ct;
 
     use std::io::{self, stdout};
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Mutex;
 
     use ct::{cursor, event, execute, style, terminal};
@@ -220,6 +221,24 @@ pub mod crossterm_backend {
 
     /// Options of the currently active crossterm session, for the panic hook.
     static ACTIVE: Mutex<Option<SessionOptions>> = Mutex::new(None);
+    /// Set when [`restore_if_active`] already restored the terminal, so the
+    /// session's own restore (during unwinding) does not emit everything a
+    /// second time (a second "leave alternate screen" would restore a stale
+    /// saved cursor position over the panic message on some terminals).
+    static RESTORED_BY_HOOK: AtomicBool = AtomicBool::new(false);
+
+    /// Run `f` for a mode change: "on" changes always run and re-arm the
+    /// hook; "off" changes are skipped if the panic hook already restored.
+    fn gate(on: bool, f: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+        if on {
+            RESTORED_BY_HOOK.store(false, Ordering::SeqCst);
+            f()
+        } else if RESTORED_BY_HOOK.load(Ordering::SeqCst) {
+            Ok(())
+        } else {
+            f()
+        }
+    }
 
     /// Crossterm backend on stdout. Records the active session's options so
     /// [`restore_if_active`] can undo them from a panic hook.
@@ -235,6 +254,9 @@ pub mod crossterm_backend {
         }
 
         fn publish(&self) {
+            if RESTORED_BY_HOOK.load(Ordering::SeqCst) {
+                return;
+            }
             let mut g = ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
             *g = if self.opts == SessionOptions::none() { None } else { Some(self.opts) };
         }
@@ -242,41 +264,25 @@ pub mod crossterm_backend {
 
     impl Backend for CrosstermBackend {
         fn set_raw_mode(&mut self, on: bool) -> io::Result<()> {
-            if on {
-                terminal::enable_raw_mode()?;
-            } else {
-                terminal::disable_raw_mode()?;
-            }
+            gate(on, || if on { terminal::enable_raw_mode() } else { terminal::disable_raw_mode() })?;
             self.opts.raw_mode = on;
             self.publish();
             Ok(())
         }
         fn set_alternate_screen(&mut self, on: bool) -> io::Result<()> {
-            if on {
-                execute!(stdout(), terminal::EnterAlternateScreen)?;
-            } else {
-                execute!(stdout(), terminal::LeaveAlternateScreen)?;
-            }
+            gate(on, || if on { execute!(stdout(), terminal::EnterAlternateScreen) } else { execute!(stdout(), terminal::LeaveAlternateScreen) })?;
             self.opts.alternate_screen = on;
             self.publish();
             Ok(())
         }
         fn set_cursor_visible(&mut self, visible: bool) -> io::Result<()> {
-            if visible {
-                execute!(stdout(), cursor::Show)?;
-            } else {
-                execute!(stdout(), cursor::Hide)?;
-            }
+            gate(!visible, || if visible { execute!(stdout(), cursor::Show) } else { execute!(stdout(), cursor::Hide) })?;
             self.opts.hide_cursor = !visible;
             self.publish();
             Ok(())
         }
         fn set_mouse_capture(&mut self, on: bool) -> io::Result<()> {
-            if on {
-                execute!(stdout(), event::EnableMouseCapture)?;
-            } else {
-                execute!(stdout(), event::DisableMouseCapture)?;
-            }
+            gate(on, || if on { execute!(stdout(), event::EnableMouseCapture) } else { execute!(stdout(), event::DisableMouseCapture) })?;
             self.opts.mouse_capture = on;
             self.publish();
             Ok(())
@@ -285,7 +291,7 @@ pub mod crossterm_backend {
             execute!(stdout(), terminal::Clear(terminal::ClearType::All))
         }
         fn reset_style(&mut self) -> io::Result<()> {
-            execute!(stdout(), style::ResetColor, style::SetAttribute(style::Attribute::Reset))
+            gate(false, || execute!(stdout(), style::ResetColor, style::SetAttribute(style::Attribute::Reset)))
         }
         fn size(&self) -> io::Result<(u16, u16)> {
             terminal::size()
@@ -302,6 +308,7 @@ pub mod crossterm_backend {
     pub fn restore_if_active() {
         let opts = ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(o) = opts {
+            RESTORED_BY_HOOK.store(true, Ordering::SeqCst);
             let mut out = stdout();
             if o.hide_cursor {
                 let _ = execute!(out, cursor::Show);

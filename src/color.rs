@@ -109,7 +109,7 @@ impl ColorMode {
     /// 8. nothing set → `Ansi16` on Unix, `TrueColor` on Windows (modern
     ///    Windows consoles support VT truecolor).
     pub fn detect_from<F: Fn(&str) -> Option<String>>(lookup: F) -> ColorMode {
-        if lookup("NO_COLOR").map_or(false, |v| !v.is_empty()) {
+        if lookup("NO_COLOR").is_some_and(|v| !v.is_empty()) {
             return ColorMode::NoColor;
         }
         if let Some(ct) = lookup("COLORTERM") {

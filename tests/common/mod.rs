@@ -202,7 +202,8 @@ impl Vt {
             for x in 0..self.w {
                 let c = fb.get(x as i32, y as i32).unwrap();
                 let v = &self.cells[y * self.w + x];
-                let want_text = if c.glyph.is_continuation() { "" } else { c.glyph.as_str() };
+                let want_text = c.glyph.to_string();
+                let want_text = want_text.as_str();
                 assert_eq!(v.text, want_text, "text at ({x},{y})");
                 // Blank cells after ED inherit nothing but bg; fg of a space
                 // is invisible, so only compare fg where a glyph is drawn.
