@@ -178,11 +178,11 @@ encoding a frame into one buffer.
 
 | application | status |
 |---|---|
-| checkmate-tty | migrated on branch `dev/vcts-ttylib`, not yet merged |
-| solaris-tty | migrated on branch `dev/vcts-ttylib`, not yet merged |
-| customsay | migrated on branch `dev/vcts-ttylib`, not yet merged (yisangsay-independent unchanged) |
-| limbus-terminal-stream | migrated on branch `dev/vcts-ttylib`, not yet merged; Windows run pending |
-| termatama | migrated on branch `dev/vcts-ttylib`, not yet merged |
+| checkmate-tty | merged into `main` (pinned to `777bfa0`) |
+| solaris-tty | merged into `main` (pinned to `777bfa0`) |
+| customsay | merged into `main` (pinned to `777bfa0`; yisangsay-independent unchanged) |
+| limbus-terminal-stream | merged into `master` (pinned to `777bfa0`); smoke-tested under Wine with the GDI backend, real Windows run pending |
+| termatama | merged into `master` (pinned to `777bfa0`); ROM-less checks pass, run with a real ROM pending |
 | gachaos | not applicable (desktop app without terminal rendering) |
 
 ## License
